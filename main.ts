@@ -50,6 +50,72 @@ async function fetchObjects(baseUrl: URL) {
   return objects;
 }
 
+const CONCURRENCY = 5;
+const DELAY_MS = 200;
+const MAX_RETRIES = 3;
+
+function delay(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function downloadOne(url: string, filepath: string): Promise<boolean> {
+  for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+    try {
+      const response = await fetch(url);
+      if (response.status === 429 || response.status === 503) {
+        const wait = DELAY_MS * Math.pow(2, attempt);
+        console.warn(`Rate limited on ${url}, retrying in ${wait}ms...`);
+        await delay(wait);
+        continue;
+      }
+      if (!response.ok) {
+        console.warn(`Failed to fetch ${url}: ${response.status}`);
+        return false;
+      }
+      const blob = await response.blob();
+      await Deno.writeFile(filepath, new Uint8Array(await blob.arrayBuffer()));
+      return true;
+    } catch (err) {
+      console.warn(`Error fetching ${url} (attempt ${attempt + 1}): ${err}`);
+      await delay(DELAY_MS * Math.pow(2, attempt));
+    }
+  }
+  return false;
+}
+
+async function downloadImages(urls: string[]) {
+  await Deno.mkdir("images", { recursive: true });
+
+  let downloaded = 0;
+  let skipped = 0;
+  let failed = 0;
+
+  for (let i = 0; i < urls.length; i += CONCURRENCY) {
+    const batch = urls.slice(i, i + CONCURRENCY);
+    const promises = batch.map(async (url, j) => {
+      const idx = i + j;
+      const filename = url.split("/").slice(-1)[0];
+      const filepath = `images/img${idx}-${filename}`;
+
+      try {
+        await Deno.stat(filepath);
+        skipped++;
+        return;
+      } catch { /* file doesn't exist, proceed */ }
+
+      console.log(`[${idx + 1}/${urls.length}] downloading: ${url}`);
+      const ok = await downloadOne(url, filepath);
+      if (ok) downloaded++;
+      else failed++;
+    });
+
+    await Promise.all(promises);
+    await delay(DELAY_MS);
+  }
+
+  console.log(`Done. Downloaded: ${downloaded}, Skipped: ${skipped}, Failed: ${failed}`);
+}
+
 // Learn more at https://docs.deno.com/runtime/manual/examples/module_metadata#concepts
 if (import.meta.main) {
   const baseUrl = new URL(
@@ -64,12 +130,12 @@ if (import.meta.main) {
     on: "constituentid",
   }).join(images, { on: "objectid" })
     .select(pl.exclude("constituentid"))
-    // .withColumns(pl.col("objectid").isIn(publicDomainIds).alias("public")).sort(
-    //   {
-    //     by: "public",
-    //   },
-    // )
     .sort({ by: "year", descending: true, nullsLast: true });
 
   console.log("df.height", df.height);
+  console.log("random row");
+  console.log(df.row(123));
+
+  const urls = df.getColumn("thumburl").toArray();
+  await downloadImages(urls);
 }
