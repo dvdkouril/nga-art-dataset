@@ -1,3 +1,23 @@
-images
-
+# OS
 .DS_Store
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.python-version
+
+# uv
+uv.lock
+
+# Marimo
+__marimo__/
+
+# Data / large files
+images/
+only_drawings/
+*.arrow
+spritesheet.png
+
+# Misc
+Untitled

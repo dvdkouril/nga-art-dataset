@@ -83,8 +83,8 @@ async function downloadOne(url: string, filepath: string): Promise<boolean> {
   return false;
 }
 
-async function downloadImages(urls: string[]) {
-  await Deno.mkdir("images", { recursive: true });
+async function downloadImages(urls: string[], folder: string = "images") {
+  await Deno.mkdir(folder, { recursive: true });
 
   let downloaded = 0;
   let skipped = 0;
@@ -95,11 +95,12 @@ async function downloadImages(urls: string[]) {
     const promises = batch.map(async (url, j) => {
       const idx = i + j;
       const filename = url.split("/").slice(-1)[0];
-      const filepath = `images/img${idx}-${filename}`;
+      const filepath = `${folder}/img${idx}-${filename}`;
 
       try {
         await Deno.stat(filepath);
         skipped++;
+        console.log(`[${idx + 1}/${urls.length}] skipped (exists): ${url}`);
         return;
       } catch { /* file doesn't exist, proceed */ }
 
@@ -113,7 +114,9 @@ async function downloadImages(urls: string[]) {
     await delay(DELAY_MS);
   }
 
-  console.log(`Done. Downloaded: ${downloaded}, Skipped: ${skipped}, Failed: ${failed}`);
+  console.log(
+    `Done. Downloaded: ${downloaded}, Skipped: ${skipped}, Failed: ${failed}`,
+  );
 }
 
 // Learn more at https://docs.deno.com/runtime/manual/examples/module_metadata#concepts
@@ -136,6 +139,12 @@ if (import.meta.main) {
   console.log("random row");
   console.log(df.row(123));
 
-  const urls = df.getColumn("thumburl").toArray();
-  await downloadImages(urls);
+  const dfOnlyDrawings = df.filter(pl.col("type").str.contains("drawing"));
+  console.log("dfOnlyDrawings.height", dfOnlyDrawings.height);
+
+  const urls = dfOnlyDrawings.getColumn("thumburl").toArray();
+  await downloadImages(urls, "only_drawings");
+
+  // const urls = df.getColumn("thumburl").toArray();
+  // await downloadImages(urls);
 }
